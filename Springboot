@@ -1,0 +1,107 @@
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+public class Main {
+
+    private static final String GENERATE_WEBHOOK_URL =
+            "https://bfhldevapigw.healthrx.co.in/hiring/generateWebhook/JAVA";
+
+    private static final String NAME = "Aditya Dhanraj";
+    private static final String REG_NO = "22BEE0218";
+    private static final String EMAIL = "workaditya247@gmail.com";
+
+    private static final String FINAL_SQL_QUERY =
+            "SELECT emp.EMP_ID, emp.FIRST_NAME, emp.LAST_NAME, dept.DEPARTMENT_NAME, " +
+            "COUNT(younger.EMP_ID) AS YOUNGER_EMPLOYEES_COUNT " +
+            "FROM EMPLOYEE emp " +
+            "JOIN DEPARTMENT dept ON emp.DEPARTMENT = dept.DEPARTMENT_ID " +
+            "LEFT JOIN EMPLOYEE younger ON emp.DEPARTMENT = younger.DEPARTMENT AND younger.DOB > emp.DOB " +
+            "GROUP BY emp.EMP_ID, emp.FIRST_NAME, emp.LAST_NAME, dept.DEPARTMENT_NAME " +
+            "ORDER BY emp.EMP_ID DESC;";
+
+    public static void main(String[] args) {
+        try {
+            String requestBody = "{ \"name\":\"" + NAME + "\", " +
+                    "\"regNo\":\"" + REG_NO + "\", " +
+                    "\"email\":\"" + EMAIL + "\" }";
+
+            HttpResponse webhookResponse = sendPost(GENERATE_WEBHOOK_URL, requestBody, null);
+            System.out.println("Webhook generation response (" + webhookResponse.statusCode + "): " + webhookResponse.body);
+
+            String webhookUrl = extractValue(webhookResponse.body, "webhook");
+            String accessToken = extractValue(webhookResponse.body, "accessToken");
+
+            System.out.println("Webhook URL received: " + webhookUrl);
+            System.out.println("Access Token received: " + accessToken);
+
+            if (webhookUrl == null || accessToken == null) {
+                System.out.println("Failed to extract webhook or access token.");
+                return;
+            }
+
+            String answerBody = "{ \"finalQuery\": \"" + FINAL_SQL_QUERY.replace("\"", "\\\"") + "\" }";
+            HttpResponse submitResponse = sendPost(webhookUrl, answerBody, accessToken);
+
+            System.out.println("Submission response (" + submitResponse.statusCode + "): " + submitResponse.body);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static HttpResponse sendPost(String urlStr, String jsonBody, String accessToken) throws Exception {
+        URL url = new URL(urlStr);
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+
+        connection.setRequestMethod("POST");
+        connection.setRequestProperty("Content-Type", "application/json");
+
+        if (accessToken != null) {
+            connection.setRequestProperty("Authorization", "Bearer " + accessToken);
+        }
+
+        connection.setDoOutput(true);
+        try (OutputStream os = connection.getOutputStream()) {
+            os.write(jsonBody.getBytes());
+            os.flush();
+        }
+
+        int responseCode = connection.getResponseCode();
+
+        BufferedReader reader = new BufferedReader(new InputStreamReader(
+                responseCode >= 200 && responseCode < 300
+                        ? connection.getInputStream()
+                        : connection.getErrorStream()
+        ));
+
+        StringBuilder response = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            response.append(line);
+        }
+        reader.close();
+
+        return new HttpResponse(responseCode, response.toString());
+    }
+
+    private static String extractValue(String json, String key) {
+        String search = "\"" + key + "\":";
+        int start = json.indexOf(search);
+        if (start == -1) return null;
+        start = json.indexOf("\"", start + search.length()) + 1;
+        int end = json.indexOf("\"", start);
+        return (start == -1 || end == -1) ? null : json.substring(start, end);
+    }
+
+    private static class HttpResponse {
+        int statusCode;
+        String body;
+        HttpResponse(int statusCode, String body) {
+            this.statusCode = statusCode;
+            this.body = body;
+        }
+    }
+}
